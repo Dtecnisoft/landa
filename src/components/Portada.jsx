@@ -72,7 +72,7 @@ function Portada() {
           </div>
           <div className="hero-metrics">
             <div>
-              <span>10%</span>
+              <span>8%</span>
               <small className="metric-label">Comisiones en Landa</small>
             </div>
             <div>

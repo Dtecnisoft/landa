@@ -12,4 +12,4 @@
 10. [x] Permitir eliminar usuario, conductor, restaurante, empleado.
 11. [x] Convertir el panel master en dashboard profesional. 
 12. [x] Añadir todo el comercio landa al panel master para ver toda la informacion que esta en la app real.
-13. [] Modo claro y oscuro
+13. [x] Modo claro y oscuro

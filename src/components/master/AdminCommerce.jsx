@@ -117,6 +117,7 @@ function AdminCommerce() {
 
   // Modals
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedProductImgIdx, setSelectedProductImgIdx] = useState(0);
   const [moderationReason, setModerationReason] = useState('');
   const [busyProduct, setBusyProduct] = useState(false);
 
@@ -830,6 +831,7 @@ function AdminCommerce() {
                               className="action-view-btn"
                               onClick={() => {
                                 setSelectedProduct(p);
+                                setSelectedProductImgIdx(0);
                                 setModerationReason(p.moderation_reason || '');
                               }}
                             >
@@ -1067,6 +1069,7 @@ function AdminCommerce() {
                                     className="action-view-btn"
                                     onClick={() => {
                                       setSelectedProduct(prod);
+                                      setSelectedProductImgIdx(0);
                                       setModerationReason(r.reason || '');
                                     }}
                                   >
@@ -1147,91 +1150,191 @@ function AdminCommerce() {
       </section>
 
       {/* ================= MODAL: DETALLE Y MODERACIÓN DE PRODUCTO ================= */}
-      {selectedProduct && (
-        <div className="finances-modal-backdrop" onClick={() => setSelectedProduct(null)}>
-          <div className="finances-modal-card" style={{ maxWidth: '620px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="finances-modal-header">
-              <h3>📦 {selectedProduct.title}</h3>
-              <button className="close-modal-btn" onClick={() => setSelectedProduct(null)}>✕</button>
-            </div>
+      {selectedProduct && (() => {
+        const prodImages = Array.isArray(selectedProduct.images)
+          ? selectedProduct.images.map((im) => (typeof im === 'string' ? im : im?.url || im?.uri)).filter(Boolean)
+          : [];
+        const activeImg = prodImages[selectedProductImgIdx] || prodImages[0] || null;
+        const prodSt = PRODUCT_STATUS[selectedProduct.status] || PRODUCT_STATUS.active;
+        const sellerName = getUserName(selectedProduct.seller_id);
+        const sellerEmail = getUserEmail(selectedProduct.seller_id);
+        const reasonPresets = [
+          'Imágenes borrosas o incompletas',
+          'Precio o descripción engañosa',
+          'Artículo no permitido en LANDA',
+          'Falta información del producto'
+        ];
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '1rem' }}>
-              {Array.isArray(selectedProduct.images) && selectedProduct.images.length > 0 && (
-                <div style={{ display: 'flex', gap: '0.6rem', overflowX: 'auto', paddingBottom: '0.25rem' }}>
-                  {selectedProduct.images.map((im, i) => {
-                    const src = typeof im === 'string' ? im : im?.url || im?.uri;
-                    return src ? (
-                      <img
-                        key={i}
-                        src={src}
-                        alt={`Foto ${i + 1}`}
-                        style={{ width: '110px', height: '110px', borderRadius: '12px', objectFit: 'cover', flexShrink: 0, border: '1px solid rgba(148,163,184,0.2)' }}
-                      />
-                    ) : null;
-                  })}
+        return (
+          <div className="finances-modal-backdrop" onClick={() => setSelectedProduct(null)}>
+            <div className="finances-modal-card md-prod-modal-card" onClick={(e) => e.stopPropagation()}>
+              {/* HEADER */}
+              <div className="md-prod-modal-header">
+                <div className="md-prod-modal-header-left">
+                  <div className="md-prod-modal-badge-icon">📦</div>
+                  <div style={{ minWidth: 0 }}>
+                    <h3 className="md-prod-modal-title">{selectedProduct.title}</h3>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--md-muted)' }}>
+                      Publicado {formatDateTime(selectedProduct.created_at)} · {selectedProduct.city || 'Cali'}
+                    </span>
+                  </div>
                 </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', background: '#090d16', padding: '0.9rem 1rem', borderRadius: '12px' }}>
-                <div>
-                  <span style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'block' }}>VENDEDOR</span>
-                  <strong style={{ color: '#ffffff', fontSize: '0.86rem' }}>{getUserName(selectedProduct.seller_id)}</strong>
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'block' }}>PRECIO / STOCK</span>
-                  <strong style={{ color: '#4ade80', fontSize: '0.86rem' }}>
-                    {formatCOP(selectedProduct.price_cop)} · {selectedProduct.stock} uds
-                  </strong>
-                </div>
+                <button className="close-modal-btn" onClick={() => setSelectedProduct(null)} aria-label="Cerrar">✕</button>
               </div>
 
-              <p style={{ margin: 0, fontSize: '0.88rem', color: '#cbd5e1', lineHeight: 1.55 }}>
-                {selectedProduct.description || 'Sin descripción adicional.'}
-              </p>
+              {/* BODY */}
+              <div className="md-prod-modal-body">
+                <div className="md-prod-hero-grid">
+                  {/* Left: Featured Gallery */}
+                  <div>
+                    <div className="md-prod-gallery-main">
+                      {activeImg ? (
+                        <img src={activeImg} alt={selectedProduct.title} />
+                      ) : (
+                        <span style={{ fontSize: '2.6rem', opacity: 0.5 }}>📦</span>
+                      )}
+                    </div>
+                    {prodImages.length > 1 && (
+                      <div className="md-prod-thumbs">
+                        {prodImages.map((src, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className={`md-prod-thumb-btn ${idx === selectedProductImgIdx ? 'active' : ''}`}
+                            onClick={() => setSelectedProductImgIdx(idx)}
+                          >
+                            <img src={src} alt={`Vista ${idx + 1}`} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: '#94a3b8', marginBottom: '0.35rem' }}>
-                  Motivo de moderación (requerido si rechazas)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: Producto prohibido o imágenes engañosas..."
-                  value={moderationReason}
-                  onChange={(e) => setModerationReason(e.target.value)}
-                  style={{ width: '100%', padding: '0.7rem 0.85rem', borderRadius: '10px', background: '#090d16', border: '1px solid rgba(148,163,184,0.2)', color: '#ffffff' }}
-                />
-              </div>
+                  {/* Right: Product Info & Seller */}
+                  <div className="md-prod-info-col">
+                    <div className="md-prod-pills-row">
+                      <span className="role-badge" style={{ background: prodSt.bg, color: prodSt.color }}>
+                        ● {prodSt.label}
+                      </span>
+                      <span className="md-prod-tag">
+                        {CATEGORY_LABELS[selectedProduct.category] || selectedProduct.category}
+                      </span>
+                      <span className="md-prod-tag">
+                        {selectedProduct.condition === 'new' ? '✨ Nuevo' : '🔄 Usado'}
+                      </span>
+                      <span className="md-prod-tag">
+                        Stock: {selectedProduct.stock} uds
+                      </span>
+                    </div>
 
-              <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="btn-action-approve"
-                  disabled={busyProduct}
-                  onClick={() => handleModerateProduct(selectedProduct, 'active')}
-                >
-                  ✅ Aprobar / Activar
-                </button>
-                <button
-                  type="button"
-                  className="action-view-btn"
-                  disabled={busyProduct}
-                  onClick={() => handleModerateProduct(selectedProduct, 'paused')}
-                >
-                  ⏸️ Pausar
-                </button>
-                <button
-                  type="button"
-                  className="btn-action-reject"
-                  disabled={busyProduct}
-                  onClick={() => handleModerateProduct(selectedProduct, 'rejected', moderationReason)}
-                >
-                  ❌ Rechazar
-                </button>
+                    <div className="md-prod-price-row">
+                      <span className="md-prod-price-val">{formatCOP(selectedProduct.price_cop)}</span>
+                      <span className="md-prod-delivery-pill">
+                        {selectedProduct.delivery_available
+                          ? `🚚 Envío ${formatCOP(selectedProduct.delivery_fee_cop)}`
+                          : '📍 Retiro en persona'}
+                      </span>
+                    </div>
+
+                    <div className="md-prod-seller-card">
+                      <div className="md-prod-seller-avatar">
+                        {sellerName.charAt(0).toUpperCase()}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <span style={{ fontSize: '0.7rem', color: 'var(--md-muted)', fontWeight: 700, display: 'block', letterSpacing: '0.05em' }}>
+                          VENDEDOR
+                        </span>
+                        <strong style={{ fontSize: '0.88rem', color: 'var(--md-text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {sellerName}
+                        </strong>
+                        {sellerEmail && (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--md-muted)' }}>{sellerEmail}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="md-prod-metrics-row">
+                      <div className="md-prod-metric-box">
+                        <strong>👁️ {selectedProduct.views_count || 0}</strong>
+                        <span>Vistas</span>
+                      </div>
+                      <div className="md-prod-metric-box">
+                        <strong>🛒 {selectedProduct.sales_count || 0}</strong>
+                        <span>Ventas</span>
+                      </div>
+                      <div className="md-prod-metric-box">
+                        <strong>❤️ {savedCountsMap[selectedProduct.id] || 0}</strong>
+                        <span>Guardados</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Description */}
+                <div className="md-prod-desc-box">
+                  <span className="md-prod-desc-label">Descripción del Producto</span>
+                  <p className="md-prod-desc-text">
+                    {selectedProduct.description || 'El vendedor no agregó una descripción adicional.'}
+                  </p>
+                </div>
+
+                {/* Moderation Controls */}
+                <div className="md-prod-moderation-box">
+                  <label style={{ fontSize: '0.8rem', color: 'var(--md-text-secondary)', fontWeight: 700 }}>
+                    Motivo de moderación <span style={{ color: 'var(--md-muted)', fontWeight: 500 }}>(opcional, recomendado si rechazas)</span>
+                  </label>
+                  <div className="md-prod-reason-presets">
+                    {reasonPresets.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className="md-reason-preset-btn"
+                        onClick={() => setModerationReason(preset)}
+                      >
+                        + {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Escribe una observación para el vendedor..."
+                    value={moderationReason}
+                    onChange={(e) => setModerationReason(e.target.value)}
+                    style={{ width: '100%', padding: '0.75rem 0.95rem', borderRadius: '12px', background: 'var(--md-surface-2)', border: '1px solid var(--md-border-strong)', color: 'var(--md-text)', fontSize: '0.88rem' }}
+                  />
+
+                  <div className="md-prod-actions-grid">
+                    <button
+                      type="button"
+                      className="md-prod-action-btn approve"
+                      disabled={busyProduct}
+                      onClick={() => handleModerateProduct(selectedProduct, 'active')}
+                    >
+                      ✓ Aprobar / Activar
+                    </button>
+                    <button
+                      type="button"
+                      className="md-prod-action-btn pause"
+                      disabled={busyProduct}
+                      onClick={() => handleModerateProduct(selectedProduct, 'paused')}
+                    >
+                      ⏸ Pausar
+                    </button>
+                    <button
+                      type="button"
+                      className="md-prod-action-btn reject"
+                      disabled={busyProduct}
+                      onClick={() => handleModerateProduct(selectedProduct, 'rejected', moderationReason)}
+                    >
+                      ✕ Rechazar
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ================= MODAL: DETALLE DE PEDIDO & DISPUTAS ================= */}
       {selectedOrder && (

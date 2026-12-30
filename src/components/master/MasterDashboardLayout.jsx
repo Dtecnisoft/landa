@@ -4,6 +4,7 @@ import logo from '../../assets/images/logo.png';
 import { supabase } from '../../supabaseClient';
 import { useToast } from '../../context/ToastContext';
 import LogoutConfirmModal from '../LogoutConfirmModal';
+import ThemeToggleButton from '../ThemeToggleButton';
 import '../../styles/master-dashboard.css';
 
 const SECTION_META = {
@@ -603,6 +604,8 @@ function MasterDashboardLayout({
                 ● {lastUpdated}
               </span>
             )}
+
+            <ThemeToggleButton variant="topbar" />
 
             {onRefresh && (
               <button

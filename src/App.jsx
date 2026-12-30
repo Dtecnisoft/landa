@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import Encabezado from './components/Encabezado';
 import Portada from './components/Portada';
@@ -30,6 +31,7 @@ import EmployeeReports from './components/employee/EmployeeReports';
 import RestaurantDashboard from './components/RestaurantDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import { ToastProvider } from './context/ToastContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 
 function HomePage() {
   return (
@@ -45,7 +47,15 @@ function HomePage() {
 
 function MainLayout() {
   const location = useLocation();
-  const isMasterPath = location.pathname.startsWith('/master') || location.pathname.startsWith('/empleado') || location.pathname.startsWith('/restaurante/gestion');
+  const { theme } = useTheme();
+  const isMasterRoute = location.pathname.startsWith('/master');
+  const isMasterPath = isMasterRoute || location.pathname.startsWith('/empleado') || location.pathname.startsWith('/restaurante/gestion');
+
+  useEffect(() => {
+    const appliedTheme = isMasterRoute ? theme : 'dark';
+    document.documentElement.setAttribute('data-theme', appliedTheme);
+    document.documentElement.style.colorScheme = appliedTheme;
+  }, [isMasterRoute, theme]);
 
   return (
     <div className="app-shell">
@@ -186,11 +196,13 @@ function MainLayout() {
 
 function App() {
   return (
-    <ToastProvider>
-      <BrowserRouter>
-        <MainLayout />
-      </BrowserRouter>
-    </ToastProvider>
+    <ThemeProvider>
+      <ToastProvider>
+        <BrowserRouter>
+          <MainLayout />
+        </BrowserRouter>
+      </ToastProvider>
+    </ThemeProvider>
   );
 }
 

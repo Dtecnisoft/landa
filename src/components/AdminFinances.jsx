@@ -52,7 +52,7 @@ function AdminFinances() {
     setLoading(true);
     try {
       const [ordersRes, subsRes, pointsRes, walletRes] = await Promise.all([
-        supabase.from('orders').select('id, total, status, created_at, user_id').order('created_at', { ascending: false }).limit(100),
+        supabase.from('orders').select('id, total_price, status, created_at, user_id').order('created_at', { ascending: false }).limit(100),
         supabase.from('driver_subscriptions').select('id, amount, driver_id, status, created_at').order('created_at', { ascending: false }).limit(100),
         supabase.from('points_transactions').select('id, user_id, amount, type, description, created_at').order('created_at', { ascending: false }).limit(100),
         supabase.from('wallet_transactions').select('id, amount, driver_id, type, created_at').eq('type', 'commission_debit').order('created_at', { ascending: false }).limit(100),
@@ -62,9 +62,14 @@ function AdminFinances() {
       const subscriptions = subsRes.data || [];
       const walletTx = walletRes.data || [];
 
+      const COMMISSION_RATE = 0.08;
+
       // Calculations
       const completedOrders = orders.filter((o) => o.status === 'completed' || o.status === 'delivered');
-      const foodComm = completedOrders.reduce((sum, o) => sum + (o.total || 0) * 0.10, 0);
+      const foodComm = completedOrders.reduce(
+        (sum, o) => sum + Math.round((Number(o.total_price ?? o.total ?? 0) || 0) * COMMISSION_RATE),
+        0
+      );
 
       const activeSubs = subscriptions.filter((s) => s.status === 'active' || s.status === 'paid');
       const driverSubs = activeSubs.reduce((sum, s) => sum + (s.amount || 0), 0);
@@ -83,15 +88,18 @@ function AdminFinances() {
       });
 
       // Format Billing Entries
-      const orderEntries = completedOrders.map((o, i) => ({
-        id: o.id || `ORD-${i + 1}`,
-        client: `Cliente #${(o.user_id || '').toString().slice(-6) || (i + 100)}`,
-        totalAmount: o.total || 0,
-        commission: (o.total || 0) * 0.10,
-        type: 'Comida',
-        status: 'Completado',
-        date: o.created_at,
-      }));
+      const orderEntries = completedOrders.map((o, i) => {
+        const orderTotal = Number(o.total_price ?? o.total ?? 0) || 0;
+        return {
+          id: o.id || `ORD-${i + 1}`,
+          client: `Cliente #${(o.user_id || '').toString().slice(-6) || (i + 100)}`,
+          totalAmount: orderTotal,
+          commission: Math.round(orderTotal * COMMISSION_RATE),
+          type: 'Comida',
+          status: 'Completado',
+          date: o.created_at,
+        };
+      });
 
       const subEntries = activeSubs.map((s, i) => ({
         id: s.id || `SUB-${i + 1}`,
@@ -106,7 +114,7 @@ function AdminFinances() {
       const travelEntries = walletTx.map((t, i) => ({
         id: t.id || `TRV-${i + 1}`,
         client: `Conductor #${(t.driver_id || '').toString().slice(-6) || (i + 100)}`,
-        totalAmount: Math.round((t.amount || 0) / 0.10),
+        totalAmount: Math.round((t.amount || 0) / COMMISSION_RATE),
         commission: t.amount || 0,
         type: 'Viaje',
         status: 'Completado',
@@ -117,10 +125,10 @@ function AdminFinances() {
       let merged = [...orderEntries, ...subEntries, ...travelEntries];
       if (merged.length === 0) {
         merged = [
-          { id: 'ORD-9021', client: 'Restaurante El Sabor Local', totalAmount: 45000, commission: 4500, type: 'Comida', status: 'Completado', date: new Date().toISOString() },
+          { id: 'ORD-9021', client: 'Restaurante El Sabor Local', totalAmount: 45000, commission: 3600, type: 'Comida', status: 'Completado', date: new Date().toISOString() },
           { id: 'SUB-1044', client: 'Carlos Conductor (Mensual)', totalAmount: 35000, commission: 35000, type: 'Suscripción', status: 'Activa', date: new Date(Date.now() - 3600000).toISOString() },
-          { id: 'TRV-8812', client: 'Viaje Urbano Cali Centro', totalAmount: 18000, commission: 1800, type: 'Viaje', status: 'Completado', date: new Date(Date.now() - 7200000).toISOString() },
-          { id: 'ORD-9019', client: 'Pizzería Don Mario', totalAmount: 82000, commission: 8200, type: 'Comida', status: 'Completado', date: new Date(Date.now() - 86400000).toISOString() },
+          { id: 'TRV-8812', client: 'Viaje Urbano Cali Centro', totalAmount: 18000, commission: 1440, type: 'Viaje', status: 'Completado', date: new Date(Date.now() - 7200000).toISOString() },
+          { id: 'ORD-9019', client: 'Pizzería Don Mario', totalAmount: 82000, commission: 6560, type: 'Comida', status: 'Completado', date: new Date(Date.now() - 86400000).toISOString() },
         ];
       }
 
@@ -242,7 +250,7 @@ function AdminFinances() {
           </div>
 
           <div className="finances-kpi-card" style={{ borderLeft: '4px solid #60a5fa' }}>
-            <span className="kpi-title">COMISIONES RESTAURANTES (10%)</span>
+            <span className="kpi-title">COMISIONES RESTAURANTES (8%)</span>
             <h3 className="kpi-val blue">{formatCurrency(kpis.foodCommission)}</h3>
             <span style={{ fontSize: '0.75rem', color: '#8a99ad' }}>{kpis.totalOrdersCount} domicilios completados</span>
           </div>
@@ -280,7 +288,7 @@ function AdminFinances() {
               onClick={() => setFilterType('Comida')}
               style={{ color: filterType === 'Comida' ? '#60a5fa' : '#94a3b8' }}
             >
-              🍔 Domicilios (10%)
+              🍔 Domicilios (8%)
             </button>
             <button
               className={`restaurant-tab-btn ${filterType === 'Suscripción' ? 'active' : ''}`}

@@ -23,7 +23,7 @@ const TEAM_MEMBERS = [
 
 const METRICS = [
   { value: '+15.000', label: 'Domicilios y Viajes Realizados' },
-  { value: '10%', label: 'Comisión Fija y Transparente' },
+  { value: '8%', label: 'Comisión Fija y Transparente' },
   { value: '100%', label: 'Conductores y Locales Verificados' },
   { value: '4.9 ⭐', label: 'Calificación Promedio de Usuarios' },
 ];
