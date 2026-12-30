@@ -1,22 +1,20 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
-import logo from '../assets/images/logo.png';
-import { useToast } from '../context/ToastContext';
+import { analyzeMessageContent } from '../utils/offensiveContentFilter';
+import EmployeeDashboardLayout from './employee/EmployeeDashboardLayout';
 
 function EmployeeDashboard() {
   const navigate = useNavigate();
-  const { showToast } = useToast();
 
   const [user, setUser] = useState(null);
   const [stats, setStats] = useState({
     pendingPosts: 0,
-    tickets: 4,
-    reports: 12
+    tickets: 0,
+    reports: 0
   });
   const [loading, setLoading] = useState(true);
 
-  // Load employee user session, full name & specialties from DB
   useEffect(() => {
     let localUser = null;
     const savedUser = localStorage.getItem('landa_user');
@@ -51,22 +49,19 @@ function EmployeeDashboard() {
           const fullNameParts = [
             dbUser?.name || dbEmp?.name || session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || localUser?.name,
             dbUser?.last_name || dbEmp?.last_name || localUser?.last_name
-          ].filter(Boolean).map(s => String(s).trim());
+          ].filter(Boolean).map((s) => String(s).trim());
 
           const fullName = fullNameParts.join(' ').trim();
-
           const finalName = fullName || dbUser?.name || dbEmp?.name || localUser?.name || userEmail?.split('@')[0] || 'Empleado';
 
-          const updatedUserObj = {
+          setUser({
             ...localUser,
             id: userId || localUser?.id,
             email: userEmail || localUser?.email,
             name: finalName,
             avatar: dbUser?.avatar || session?.user?.user_metadata?.avatar || localUser?.avatar,
             specialties: dbUser?.specialties || localUser?.specialties || ['moderation', 'support', 'reports', 'finances']
-          };
-
-          setUser(updatedUserObj);
+          });
         }
       } catch (err) {
         console.error('Error fetching employee profile from DB:', err);
@@ -80,14 +75,28 @@ function EmployeeDashboard() {
   const loadMetrics = async () => {
     setLoading(true);
     try {
-      const { count, error } = await supabase
-        .from('posts')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'pending');
+      const [postsRes, contactRes, chatRes, ridesRes, ordersRes] = await Promise.all([
+        supabase.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.from('mensajes_contacto').select('id', { count: 'exact', head: true }),
+        supabase.from('public_messages').select('id, text, from_email, media_type').order('created_at', { ascending: false }).limit(100),
+        supabase.from('rides').select('id', { count: 'exact', head: true }).in('status', ['cancelled', 'canceled']),
+        supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', ['cancelled', 'canceled'])
+      ]);
 
-      if (!error && count !== null) {
-        setStats((prev) => ({ ...prev, pendingPosts: count }));
+      let flaggedChatCount = 0;
+      if (!chatRes.error && Array.isArray(chatRes.data)) {
+        chatRes.data.forEach((m) => {
+          if (m.from_email === 'master@landa.com' || m.media_type === 'announcement') return;
+          const a = analyzeMessageContent(m.text);
+          if (a.level === 'toxic' || a.level === 'suspicious') flaggedChatCount += 1;
+        });
       }
+
+      setStats({
+        pendingPosts: postsRes.count || 0,
+        tickets: contactRes.count || 0,
+        reports: flaggedChatCount + (ridesRes.count || 0) + (ordersRes.count || 0)
+      });
     } catch (e) {
       console.error('Error loading employee metrics:', e);
     } finally {
@@ -95,213 +104,331 @@ function EmployeeDashboard() {
     }
   };
 
-  const handleLogout = async () => {
-    const empName = user?.name ? String(user.name).split(' ')[0] : 'Empleado';
-    try {
-      await supabase.auth.signOut();
-    } catch (e) {
-      console.error('Error logging out:', e);
-    }
-    localStorage.removeItem('landa_user');
-    showToast(`¡Excelente labor hoy, ${empName}! Tu sesión de equipo Landa se ha cerrado de forma segura. 🛡️`, 'info', '🛡️ ¡Hasta luego, Empleado!');
-    navigate('/');
-  };
-
   const today = new Date();
   const greeting = today.getHours() < 12 ? 'Buenos días' : today.getHours() < 18 ? 'Buenas tardes' : 'Buenas noches';
   const dateStr = today.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+  const formattedDate = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
 
-  // Permissions helpers
   const specialties = user?.specialties || ['moderation', 'support', 'reports', 'finances'];
   const hasModerationPermission = specialties.includes('moderation');
   const hasSupportPermission = specialties.includes('support');
   const hasReportsPermission = specialties.includes('reports');
   const hasFinancesPermission = specialties.includes('finances');
 
+  const specialtyLabels = {
+    moderation: 'Moderación',
+    support: 'Soporte',
+    reports: 'Reportes',
+    finances: 'Finanzas'
+  };
+
+  const operationsList = [
+    ...(hasModerationPermission || hasSupportPermission
+      ? [
+          {
+            id: 'posts',
+            title: 'Moderación de Publicaciones',
+            desc: 'Aprobar o rechazar contenido de la comunidad',
+            badge: stats.pendingPosts,
+            iconBg: 'rgba(99, 102, 241, 0.16)',
+            iconColor: '#818cf8',
+            cta: 'Abrir →',
+            onClick: () => navigate('/empleado/publicaciones')
+          }
+        ]
+      : []),
+    ...(hasFinancesPermission
+      ? [
+          {
+            id: 'finances',
+            title: 'Finanzas y Comisiones',
+            desc: 'Consulta de domicilios, viajes y suscripciones',
+            badge: 'COP',
+            iconBg: 'rgba(34, 197, 94, 0.15)',
+            iconColor: '#4ade80',
+            cta: 'Abrir →',
+            onClick: () => navigate('/empleado/finanzas')
+          },
+          {
+            id: 'bonuses',
+            title: 'Historial de Bonos',
+            desc: 'Seguimiento de bonos operativos asignados',
+            badge: '⚡',
+            iconBg: 'rgba(245, 158, 11, 0.15)',
+            iconColor: '#fbbf24',
+            cta: 'Abrir →',
+            onClick: () => navigate('/empleado/bonos')
+          }
+        ]
+      : []),
+    ...(hasSupportPermission
+      ? [
+          {
+            id: 'support',
+            title: 'Centro de Soporte',
+            desc: 'Atención de tickets y solicitudes técnicas',
+            badge: stats.tickets,
+            iconBg: 'rgba(56, 189, 248, 0.15)',
+            iconColor: '#38bdf8',
+            cta: 'Abrir →',
+            onClick: () => navigate('/empleado/soporte')
+          }
+        ]
+      : []),
+    ...(hasReportsPermission
+      ? [
+          {
+            id: 'reports',
+            title: 'Incidencias y Reportes',
+            desc: 'Revisión de alertas de comunidad y seguridad',
+            badge: stats.reports,
+            iconBg: 'rgba(244, 63, 94, 0.15)',
+            iconColor: '#fb7185',
+            cta: 'Abrir →',
+            onClick: () => navigate('/empleado/reportes')
+          }
+        ]
+      : [])
+  ];
+
   return (
-    <div className="master-panel-page">
-      {/* HEADER */}
-      <header className="master-header">
-        <div className="master-header-inner">
-          <div className="master-brand">
-            <img src={logo} alt="Landa Logo" className="master-logo-img" />
-            <div className="master-brand-titles">
-              <span className="master-brand-name">LANDA</span>
-              <span className="master-brand-sub">Panel de Empleado</span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div className="master-online-status">
-              <span className="status-dot"></span>
-              <span>En línea</span>
-            </div>
-
-            <button className="chip-btn" onClick={handleLogout} style={{ background: 'rgba(239, 68, 68, 0.15)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#f87171' }}>
-              🚪 Salir
-            </button>
-          </div>
+    <EmployeeDashboardLayout
+      activeSection="/empleado"
+      user={user}
+      pendingPostsCount={stats.pendingPosts}
+      ticketsCount={stats.tickets}
+      reportsCount={stats.reports}
+      onRefresh={loadMetrics}
+      isRefreshing={loading}
+    >
+      {/* EXECUTIVE WELCOME STRIP */}
+      <section
+        className="md-overview-welcome"
+        style={{
+          background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.24) 0%, rgba(15, 23, 42, 0.95) 62%, rgba(56, 189, 248, 0.14) 100%)',
+          borderColor: 'rgba(56, 189, 248, 0.26)'
+        }}
+      >
+        <div>
+          <h2 className="md-welcome-title">
+            {greeting}, <span style={{ color: '#60a5fa' }}>{user?.name || 'Empleado'}</span>
+          </h2>
+          <p className="md-welcome-sub">
+            Panel operativo del equipo LANDA • Especialidades:{' '}
+            {specialties.map((s) => specialtyLabels[s] || s).join(' • ')}
+          </p>
         </div>
-      </header>
 
-      <main className="master-container" style={{ maxWidth: '980px' }}>
-        {/* WELCOME BANNER */}
-        <div className="master-hero-banner" style={{ padding: '2rem', background: 'linear-gradient(135deg, #4338ca 0%, #3b82f6 100%)' }}>
-          <div>
-            <span style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.78)', fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>
-              📅 {dateStr.charAt(0).toUpperCase() + dateStr.slice(1)}
-            </span>
-            <h1 className="banner-greeting" style={{ fontSize: '2rem', margin: 0, color: '#ffffff' }}>
-              {greeting}, <br />
-              <span style={{ fontWeight: 900, color: '#60a5fa' }}>{user?.name || 'Empleado'}</span>
-            </h1>
-          </div>
-
+        <div className="md-welcome-pills">
+          <span className="md-date-pill">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+            <span>{formattedDate}</span>
+          </span>
           <img
-            src={user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'Empleado')}&background=3b82f6&color=fff`}
+            src={user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'Empleado')}&background=2563eb&color=fff`}
             alt="Avatar Empleado"
-            style={{ width: '70px', height: '70px', borderRadius: '20px', border: '3px solid rgba(255,255,255,0.3)', objectFit: 'cover' }}
+            style={{ width: '44px', height: '44px', borderRadius: '12px', border: '2px solid rgba(96, 165, 250, 0.45)', objectFit: 'cover' }}
           />
         </div>
+      </section>
 
-        {/* METRICS STATS GRID */}
-        <div className="master-metrics-grid" style={{ marginTop: '1.25rem' }}>
-          <div className="metric-card">
-            <div className="metric-icon-box purple">🛡️</div>
-            <div className="metric-info">
-              <span className="metric-val">{stats.pendingPosts}</span>
-              <span className="metric-label">Posts Pendientes</span>
+      {/* ROW 1: 4 EXECUTIVE KPI CARDS */}
+      <section className="md-kpi-grid">
+        <div
+          className="md-kpi-card"
+          style={{ '--kpi-accent': '#6366f1' }}
+          onClick={() => navigate('/empleado/publicaciones')}
+        >
+          <div className="md-kpi-top">
+            <div className="md-kpi-icon" style={{ background: 'rgba(99, 102, 241, 0.16)', color: '#818cf8' }}>
+              🛡️
             </div>
+            <span className={`md-kpi-trend ${stats.pendingPosts > 0 ? 'amber' : 'green'}`}>
+              {stats.pendingPosts > 0 ? 'Por moderar' : 'Al día'}
+            </span>
           </div>
-
-          <div className="metric-card">
-            <div className="metric-icon-box green">🎧</div>
-            <div className="metric-info">
-              <span className="metric-val">{stats.tickets}</span>
-              <span className="metric-label">Tickets Soporte</span>
-            </div>
-          </div>
-
-          <div className="metric-card">
-            <div className="metric-icon-box orange">🚩</div>
-            <div className="metric-info">
-              <span className="metric-val">{stats.reports}</span>
-              <span className="metric-label">Reportes</span>
-            </div>
+          <div>
+            <h3 className="md-kpi-value">{stats.pendingPosts}</h3>
+            <div className="md-kpi-label">Posts Pendientes</div>
+            <div className="md-kpi-meta">Cola de publicación en tiempo real</div>
           </div>
         </div>
 
-        {/* GESTIÓN RÁPIDA */}
-        <section className="master-section" style={{ marginTop: '1.75rem' }}>
-          <h2 className="master-section-title">Gestión Rápida de Operaciones</h2>
-          <div className="quick-actions-grid">
-            {(hasModerationPermission || hasSupportPermission) && (
-              <button className="quick-action-card relative" onClick={() => navigate('/empleado/publicaciones')}>
-                <div className="action-icon-box purple">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                    <polyline points="22 4 12 14.01 9 11.01" />
-                  </svg>
+        <div
+          className="md-kpi-card"
+          style={{ '--kpi-accent': '#38bdf8' }}
+          onClick={() => hasSupportPermission && navigate('/empleado/soporte')}
+        >
+          <div className="md-kpi-top">
+            <div className="md-kpi-icon" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' }}>
+              🎧
+            </div>
+            <span className="md-kpi-trend cyan">Ver tickets →</span>
+          </div>
+          <div>
+            <h3 className="md-kpi-value">{stats.tickets}</h3>
+            <div className="md-kpi-label">Tickets Soporte</div>
+            <div className="md-kpi-meta">Solicitudes de usuarios y aliados</div>
+          </div>
+        </div>
+
+        <div
+          className="md-kpi-card"
+          style={{ '--kpi-accent': '#f59e0b' }}
+          onClick={() => hasReportsPermission && navigate('/empleado/reportes')}
+        >
+          <div className="md-kpi-top">
+            <div className="md-kpi-icon" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24' }}>
+              🚩
+            </div>
+            <span className="md-kpi-trend amber">Revisar →</span>
+          </div>
+          <div>
+            <h3 className="md-kpi-value">{stats.reports}</h3>
+            <div className="md-kpi-label">Reportes Activos</div>
+            <div className="md-kpi-meta">Chat ofensivo y cancelaciones</div>
+          </div>
+        </div>
+
+        <div
+          className="md-kpi-card"
+          style={{ '--kpi-accent': '#22c55e' }}
+          onClick={() => hasFinancesPermission && navigate('/empleado/finanzas')}
+        >
+          <div className="md-kpi-top">
+            <div className="md-kpi-icon" style={{ background: 'rgba(34, 197, 94, 0.15)', color: '#4ade80' }}>
+              ✅
+            </div>
+            <span className="md-kpi-trend green">Habilitado</span>
+          </div>
+          <div>
+            <h3 className="md-kpi-value">{specialties.length}</h3>
+            <div className="md-kpi-label">Módulos Asignados</div>
+            <div className="md-kpi-meta">Permisos activos de tu rol</div>
+          </div>
+        </div>
+      </section>
+
+      {/* ROW 2: 2-COLUMN BENTO (OPERACIONES + TAREAS PRIORITARIAS) */}
+      <section className="md-bento-bottom">
+        {/* Módulos Operativos */}
+        <div className="md-card">
+          <div className="md-card-header">
+            <div>
+              <h3 className="md-card-title">Gestión Rápida de Operaciones</h3>
+              <p className="md-card-subtitle">Accesos directos habilitados según tus especialidades</p>
+            </div>
+          </div>
+
+          <div className="md-queue-list">
+            {operationsList.map((op) => (
+              <div key={op.id} className="md-queue-item">
+                <div className="md-queue-left">
+                  <div className="md-queue-icon" style={{ background: op.iconBg, color: op.iconColor }}>
+                    <strong style={{ fontSize: '0.88rem' }}>{op.badge}</strong>
+                  </div>
+                  <div>
+                    <h4 className="md-queue-title">{op.title}</h4>
+                    <p className="md-queue-desc">{op.desc}</p>
+                  </div>
                 </div>
-                {stats.pendingPosts > 0 && <span className="card-badge-num">{stats.pendingPosts}</span>}
-                <span>Publicaciones</span>
-              </button>
+                <div className="md-queue-right">
+                  <button type="button" className="md-queue-cta" onClick={op.onClick}>
+                    {op.cta}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Tareas Prioritarias */}
+        <div className="md-card">
+          <div className="md-card-header">
+            <div>
+              <h3 className="md-card-title">Tareas Prioritarias del Turno</h3>
+              <p className="md-card-subtitle">Elementos recomendados para atender a continuación</p>
+            </div>
+          </div>
+
+          <div className="md-queue-list">
+            {hasReportsPermission && (
+              <div className="md-queue-item">
+                <div className="md-queue-left">
+                  <div className="md-queue-icon" style={{ background: 'rgba(249, 115, 22, 0.15)', color: '#fb923c' }}>
+                    🚩
+                  </div>
+                  <div>
+                    <h4 className="md-queue-title">Reportes e Incidencias</h4>
+                    <p className="md-queue-desc">{stats.reports} alertas y cancelaciones detectadas en tiempo real</p>
+                  </div>
+                </div>
+                <div className="md-queue-right">
+                  <button
+                    type="button"
+                    className="md-queue-cta"
+                    onClick={() => navigate('/empleado/reportes')}
+                  >
+                    Atender →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(hasModerationPermission || hasSupportPermission) && (
+              <div className="md-queue-item">
+                <div className="md-queue-left">
+                  <div className="md-queue-icon" style={{ background: 'rgba(99, 102, 241, 0.16)', color: '#818cf8' }}>
+                    🛡️
+                  </div>
+                  <div>
+                    <h4 className="md-queue-title">Moderación de Posts</h4>
+                    <p className="md-queue-desc">{stats.pendingPosts} publicaciones esperando revisión en tiempo real</p>
+                  </div>
+                </div>
+                <div className="md-queue-right">
+                  <button
+                    type="button"
+                    className="md-queue-cta"
+                    onClick={() => navigate('/empleado/publicaciones')}
+                  >
+                    Revisar →
+                  </button>
+                </div>
+              </div>
             )}
 
             {hasSupportPermission && (
-              <button className="quick-action-card" onClick={() => showToast('Centro de atención y tickets de soporte activo.', 'info', 'Módulo Soporte')}>
-                <div className="action-icon-box green">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
-                </div>
-                <span>Soporte</span>
-              </button>
-            )}
-
-            {hasReportsPermission && (
-              <button className="quick-action-card" onClick={() => showToast('Centro de revisión de incidencias y reportes.', 'warning', 'Módulo Reportes')}>
-                <div className="action-icon-box orange">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
-                    <line x1="4" y1="22" x2="4" y2="15" />
-                  </svg>
-                </div>
-                <span>Reportes</span>
-              </button>
-            )}
-
-            {hasFinancesPermission && (
-              <>
-                <button className="quick-action-card" onClick={() => navigate('/empleado/finanzas')}>
-                  <div className="action-icon-box purple">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="2" y="6" width="20" height="12" rx="2" />
-                      <circle cx="12" cy="12" r="2" />
-                    </svg>
+              <div className="md-queue-item">
+                <div className="md-queue-left">
+                  <div className="md-queue-icon" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' }}>
+                    🎧
                   </div>
-                  <span>Finanzas</span>
-                </button>
-
-                <button className="quick-action-card" onClick={() => navigate('/empleado/bonos')}>
-                  <div className="action-icon-box amber">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                    </svg>
+                  <div>
+                    <h4 className="md-queue-title">Bandeja de Soporte</h4>
+                    <p className="md-queue-desc">{stats.tickets} solicitudes de atención al cliente registradas</p>
                   </div>
-                  <span>Historial de Bonos</span>
-                </button>
-              </>
+                </div>
+                <div className="md-queue-right">
+                  <button
+                    type="button"
+                    className="md-queue-cta"
+                    onClick={() => navigate('/empleado/soporte')}
+                  >
+                    Ver →
+                  </button>
+                </div>
+              </div>
             )}
           </div>
-        </section>
-
-        {/* TAREAS PRIORITARIAS */}
-        <section className="master-section" style={{ marginTop: '1.75rem' }}>
-          <h2 className="master-section-title">Tareas Prioritarias</h2>
-          <div className="users-table-container" style={{ padding: '0.75rem 1.25rem' }}>
-            <div className="activity-item" style={{ cursor: 'pointer' }} onClick={() => showToast('Abriendo reporte de chat #4023...', 'info', 'Reportes')}>
-              <div className="activity-left">
-                <div className="activity-icon-circle" style={{ background: 'rgba(249, 115, 22, 0.15)', color: '#fb923c' }}>🚩</div>
-                <div className="activity-details">
-                  <span className="activity-title">Revisar Reporte #4023</span>
-                  <span className="activity-sub">Comportamiento inapropiado en chat de vecinos</span>
-                </div>
-              </div>
-              <div className="activity-right">
-                <span className="activity-badge" style={{ background: 'rgba(249, 115, 22, 0.15)', color: '#fb923c' }}>10:30 AM</span>
-              </div>
-            </div>
-
-            <div className="activity-item" style={{ cursor: 'pointer' }} onClick={() => navigate('/master/publicaciones')}>
-              <div className="activity-left">
-                <div className="activity-icon-circle aprobado">🛡️</div>
-                <div className="activity-details">
-                  <span className="activity-title">Moderación de Posts</span>
-                  <span className="activity-sub">{stats.pendingPosts} publicaciones esperando revisión en tiempo real</span>
-                </div>
-              </div>
-              <div className="activity-right">
-                <span className="activity-badge aprobado">Ahora</span>
-              </div>
-            </div>
-
-            <div className="activity-item" style={{ cursor: 'pointer' }} onClick={() => showToast('Abriendo ticket #99 de soporte técnico...', 'info', 'Soporte')}>
-              <div className="activity-left">
-                <div className="activity-icon-circle registro">🎧</div>
-                <div className="activity-details">
-                  <span className="activity-title">Ticket #99 - Soporte Técnico</span>
-                  <span className="activity-sub">Falla en carga de foto de perfil de usuario</span>
-                </div>
-              </div>
-              <div className="activity-right">
-                <span className="activity-badge registro">02:00 PM</span>
-              </div>
-            </div>
-          </div>
-        </section>
-      </main>
-    </div>
+        </div>
+      </section>
+    </EmployeeDashboardLayout>
   );
 }
 

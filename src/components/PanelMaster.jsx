@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import logo from '../assets/images/logo.png';
 import { supabase } from '../supabaseClient';
 import { useToast } from '../context/ToastContext';
+import MasterDashboardLayout from './master/MasterDashboardLayout';
+import MasterOverviewSection from './master/MasterOverviewSection';
 import {
   getTargetUsersWithPushTokens,
   sendExpoPushBatch,
@@ -183,10 +185,12 @@ function getNormalizedOrderItems(order) {
 
 function PanelMaster() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
 
-  // Active Tab state: 'general' | 'restaurants' | 'drivers' | 'users' | 'employees' | 'broadcast'
-  const [activeTab, setActiveTab] = useState('general');
+  // Active Tab state: 'general' | 'users_directory' | 'restaurants' | 'drivers' | 'users' | 'employees' | 'broadcast' | 'public_chat'
+  const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') || 'general');
+  const [isRefreshingMetrics, setIsRefreshingMetrics] = useState(false);
 
   // Metrics state
   const [userCount, setUserCount] = useState(0);
@@ -2128,6 +2132,48 @@ function PanelMaster() {
     }
   }, [activeTab, refreshBroadcastHistory, fetchPublicMessages]);
 
+  // Sincronizar query params (?tab=, ?q=, ?action=password) al volver desde subrutas /master/*
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const qParam = searchParams.get('q');
+    const actionParam = searchParams.get('action');
+
+    if (tabParam && tabParam !== activeTab) {
+      setActiveTab(tabParam);
+    }
+    if (qParam) {
+      setSearchQuery(qParam);
+      if (!tabParam) setActiveTab('users_directory');
+    }
+    if (actionParam === 'password') {
+      handleOpenPasswordModal(currentUser, true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams]);
+
+  const handleSelectDashboardTab = (tabId) => {
+    setActiveTab(tabId);
+    if (searchParams.get('tab') || searchParams.get('q')) {
+      setSearchParams({}, { replace: true });
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDashboardRefresh = async () => {
+    setIsRefreshingMetrics(true);
+    try {
+      await loadMetrics();
+    } finally {
+      setIsRefreshingMetrics(false);
+    }
+  };
+
+  const handleDashboardQuickSearch = (query) => {
+    setSearchQuery(query);
+    setRoleFilter('all');
+    setActiveTab('users_directory');
+  };
+
   const handleLogout = async () => {
     try {
       await supabase.auth.signOut();
@@ -2297,622 +2343,234 @@ function PanelMaster() {
   // Active in-progress ride object for Live GPS Telemetry Radar
   const activeRideObj = ridesList.find(r => r.id === selectedLiveRideId) || ridesList.find(r => r.status === 'in_progress') || ridesList[0];
 
+  const toxicChatCount = publicMessagesList.filter(
+    (m) => !m.isApproved && !m.isOfficial && m.analysis?.level === 'toxic'
+  ).length;
+
+  const dashboardCounts = {
+    users: userCount || usersList.length,
+    orders: ordersList.length,
+    rides: ridesList.length,
+    employees: employeeLoginsList.length,
+    pendingDrivers: pendingDriversCount,
+    pendingRestaurants: pendingRestaurantsCount,
+    pendingPosts: pendingPostsCount,
+    toxicChat: toxicChatCount,
+    publicMessages: publicMessagesList.length
+  };
+
   return (
-    <div className="master-panel-page">
-      {/* TOP MASTER HEADER */}
-      <header className="master-header">
-        <div className="master-header-inner">
-          <div className="master-brand">
-            <img src={logo} alt="Landa Logo" className="master-logo-img" />
-            <div className="master-brand-titles">
-              <span className="master-brand-name">LANDA</span>
-              <span className="master-brand-sub">Panel Master Control</span>
-            </div>
-          </div>
-
-          <div className="master-header-controls">
-            <div className="master-online-status" title="Conectado a Base de Datos Supabase en tiempo real">
-              <span className="status-dot green"></span>
-              <span>Master en Línea</span>
-            </div>
-
-            <button className="master-icon-btn" onClick={loadMetrics} title="Actualizar datos">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="23 4 23 10 17 10" />
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-              </svg>
-            </button>
-
-            <button 
-              className="master-icon-btn" 
-              onClick={() => handleOpenPasswordModal(currentUser, true)} 
-              title="Cambiar Mi Contraseña Master (Seguridad)"
-              style={{ color: '#a5b4fc' }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-            </button>
-
-            <button className="master-logout-btn" onClick={handleLogout} title="Cerrar Sesión Master">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="master-container">
-        {/* HERO WELCOME BANNER */}
-        <section className="master-hero-banner">
-          <div className="banner-left">
-            <div className="banner-date">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-              </svg>
-              <span>{getFormattedDate()}</span>
-            </div>
-            <h1 className="banner-greeting">{getGreeting()} Master</h1>
-            <p className="banner-subtext">Centro de Monitoreo y Auditoría General de la Plataforma Landa.</p>
-          </div>
-
-          <div className="banner-right">
-            <div className="master-avatar-circle">
-              <span>M</span>
-            </div>
-          </div>
-        </section>
-
-        {/* MASTER TABS NAVIGATION BAR */}
-        <section className="master-section tab-navigation-section">
-          <div className="master-tabs-bar">
-            <button
-              className={`master-tab-btn ${activeTab === 'general' ? 'active' : ''}`}
-              onClick={() => setActiveTab('general')}
-            >
-              <span className="tab-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="20" x2="18" y2="10" />
-                  <line x1="12" y1="20" x2="12" y2="4" />
-                  <line x1="6" y1="20" x2="6" y2="14" />
-                </svg>
-              </span>
-              <span>Vista General</span>
-            </button>
-
-            <button
-              className={`master-tab-btn ${activeTab === 'restaurants' ? 'active' : ''}`}
-              onClick={() => setActiveTab('restaurants')}
-            >
-              <span className="tab-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                  <polyline points="9 22 9 12 15 12 15 22" />
-                </svg>
-              </span>
-              <span>Pedidos Restaurantes</span>
-              <span className="tab-pill">{ordersList.length}</span>
-            </button>
-
-            <button
-              className={`master-tab-btn ${activeTab === 'drivers' ? 'active' : ''}`}
-              onClick={() => setActiveTab('drivers')}
-            >
-              <span className="tab-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="1" y="3" width="15" height="13" />
-                  <polygon points="16 8 20 8 23 11 23 16 16 16 8" />
-                  <circle cx="5.5" cy="18.5" r="2.5" />
-                  <circle cx="18.5" cy="18.5" r="2.5" />
-                </svg>
-              </span>
-              <span>Conductores y En Vivo</span>
-              <span className="pulse-live-tag">● LIVE</span>
-            </button>
-
-            <button
-              className={`master-tab-btn ${activeTab === 'users' ? 'active' : ''}`}
-              onClick={() => setActiveTab('users')}
-            >
-              <span className="tab-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-              </span>
-              <span>Viajes Usuarios</span>
-              <span className="tab-pill">{ridesList.length}</span>
-            </button>
-
-            <button
-              className={`master-tab-btn ${activeTab === 'employees' ? 'active' : ''}`}
-              onClick={() => setActiveTab('employees')}
-            >
-              <span className="tab-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 2l-2 2m-1.5 1.5L14 9a5 5 0 1 0 7 7l3.5-3.5a2 2 0 0 0 0-2.8l-3.5-3.7" />
-                </svg>
-              </span>
-              <span>Acceso Empleados</span>
-              <span className="tab-pill">{employeeLoginsList.length}</span>
-            </button>
-
-            <button
-              className={`master-tab-btn ${activeTab === 'broadcast' ? 'active' : ''}`}
-              onClick={() => setActiveTab('broadcast')}
-            >
-              <span className="tab-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                </svg>
-              </span>
-              <span>Enviar Difusión</span>
-              <span className="pulse-live-tag" style={{ background: 'linear-gradient(135deg, #2563eb, #06b6d4)' }}>● PUSH</span>
-            </button>
-
-            <button
-              className={`master-tab-btn ${activeTab === 'public_chat' ? 'active' : ''}`}
-              onClick={() => setActiveTab('public_chat')}
-            >
-              <span className="tab-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  <path d="M12 7v4" />
-                  <line x1="12" y1="15" x2="12.01" y2="15" />
-                </svg>
-              </span>
-              <span>Moderar Chat Público</span>
-              {publicMessagesList.some((m) => !m.isApproved && !m.isOfficial && m.analysis?.level === 'toxic') ? (
-                <span className="tab-pill" style={{ background: '#ef4444', color: '#ffffff', fontWeight: '800' }}>
-                  ⚠️ {publicMessagesList.filter((m) => !m.isApproved && !m.isOfficial && m.analysis?.level === 'toxic').length}
-                </span>
-              ) : (
-                <span className="tab-pill">{publicMessagesList.length}</span>
-              )}
-            </button>
-          </div>
-        </section>
-
-        {/* TAB 1: VISTA GENERAL */}
+    <div className="master-panel-page" style={{ paddingBottom: 0 }}>
+      <MasterDashboardLayout
+        activeSection={activeTab}
+        onSelectTab={handleSelectDashboardTab}
+        counts={dashboardCounts}
+        lastUpdated={lastUpdated}
+        onRefresh={handleDashboardRefresh}
+        isRefreshing={isRefreshingMetrics}
+        onOpenMasterPassword={() => handleOpenPasswordModal(currentUser, true)}
+        onQuickSearch={handleDashboardQuickSearch}
+      >
+        {/* TAB 1: RESUMEN EJECUTIVO (BENTO DASHBOARD) */}
         {activeTab === 'general' && (
-          <>
-            {/* 2X2 KPI METRICS GRID */}
-            <section className="master-metrics-grid">
-              <div className="metric-card" onClick={() => setActiveTab('users')} style={{ cursor: 'pointer' }}>
-                <div className="metric-icon-box users">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                    <circle cx="9" cy="7" r="4" />
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                  </svg>
-                </div>
-                <div className="metric-content">
-                  <h3 className="metric-val">{userCount > 0 ? userCount.toLocaleString() : '1,240'}</h3>
-                  <span className="metric-label">Usuarios Totales</span>
-                  <span className="metric-badge green">↑ +12%</span>
-                </div>
-              </div>
+          <MasterOverviewSection
+            greeting={getGreeting()}
+            formattedDate={getFormattedDate()}
+            userCount={userCount}
+            postCount={postCount}
+            usersList={usersList}
+            ordersList={ordersList}
+            ridesList={ridesList}
+            employeesList={employeesList}
+            recentActivities={recentActivities}
+            loadingActivities={loadingActivities}
+            pendingDriversCount={pendingDriversCount}
+            pendingRestaurantsCount={pendingRestaurantsCount}
+            pendingPostsCount={pendingPostsCount}
+            toxicChatCount={toxicChatCount}
+            onSelectTab={handleSelectDashboardTab}
+            onNavigate={navigate}
+          />
+        )}
 
-              <div className="metric-card" onClick={() => setActiveTab('restaurants')} style={{ cursor: 'pointer' }}>
-                <div className="metric-icon-box posts">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
-                    <path d="M15 2v10" />
-                    <path d="M15 12v10" />
-                    <path d="M7 2v20" />
-                  </svg>
-                </div>
-                <div className="metric-content">
-                  <h3 className="metric-val">{ordersList.length}</h3>
-                  <span className="metric-label">Pedidos Restaurantes</span>
-                  <span className="metric-badge green">↑ +18%</span>
-                </div>
-              </div>
-
-              <div className="metric-card" onClick={() => setActiveTab('drivers')} style={{ cursor: 'pointer' }}>
-                <div className="metric-icon-box retention">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="2" y="4" width="20" height="16" rx="2" />
-                    <circle cx="16" cy="16" r="2" />
-                  </svg>
-                </div>
-                <div className="metric-content">
-                  <h3 className="metric-val">{ridesList.length}</h3>
-                  <span className="metric-label">Viajes Solicitados</span>
-                  <span className="metric-badge green">● 2 en curso</span>
-                </div>
-              </div>
-
-              <div className="metric-card" onClick={() => setActiveTab('employees')} style={{ cursor: 'pointer' }}>
-                <div className="metric-icon-box reports">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                    <circle cx="8.5" cy="7" r="4" />
-                  </svg>
-                </div>
-                <div className="metric-content">
-                  <h3 className="metric-val">{employeesList.length}</h3>
-                  <span className="metric-label">Empleados Plataforma</span>
-                  <span className="metric-badge green">100% Verificados</span>
-                </div>
-              </div>
-            </section>
-
-            {/* ESTADO DEL SISTEMA */}
-            <section className="master-section">
-              <h2 className="master-section-title">Estado del Sistema</h2>
-              <div className="system-status-card">
-                <div className="status-row">
-                  <div className="status-left">
-                    <span className="status-dot green"></span>
-                    <span className="status-icon">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <rect x="2" y="2" width="20" height="8" rx="2" ry="2" />
-                        <rect x="2" y="14" width="20" height="8" rx="2" ry="2" />
-                        <line x1="6" y1="6" x2="6.01" y2="6" />
-                        <line x1="6" y1="18" x2="6.01" y2="18" />
-                      </svg>
-                    </span>
-                    <span className="status-name">Servidor Principal Supabase</span>
-                  </div>
-                  <span className="status-badge green">Operativo</span>
-                </div>
-
-                <div className="status-row">
-                  <div className="status-left">
-                    <span className="status-dot green"></span>
-                    <span className="status-icon">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <circle cx="12" cy="12" r="10" />
-                        <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-                      </svg>
-                    </span>
-                    <span className="status-name">Servicio Telemetría GPS en Vivo</span>
-                  </div>
-                  <span className="status-badge green">En Tiempo Real</span>
-                </div>
-
-                <div className="status-row">
-                  <div className="status-left">
-                    <span className="status-dot green"></span>
-                    <span className="status-icon">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                      </svg>
-                    </span>
-                    <span className="status-name">Auditoría Acceso Empleados</span>
-                  </div>
-                  <span className="status-badge green">Activa</span>
-                </div>
-
-                <div className="status-row">
-                  <div className="status-left">
-                    <span className="status-dot blue"></span>
-                    <span className="status-icon">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <ellipse cx="12" cy="5" rx="9" ry="3" />
-                        <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-                        <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-                      </svg>
-                    </span>
-                    <span className="status-name">Respaldos de Base de Datos</span>
-                  </div>
-                  <span className="status-badge blue">Sincronizado</span>
-                </div>
-              </div>
-            </section>
-
-            {/* GESTIÓN RÁPIDA */}
-            <section className="master-section">
-              <h2 className="master-section-title">Gestión Rápida y Accesos</h2>
-              <div className="quick-actions-grid">
-                <button className="quick-action-card" onClick={() => setActiveTab('broadcast')} style={{ border: '1px solid rgba(37, 99, 235, 0.4)' }}>
-                  <div className="action-icon-box" style={{ background: 'rgba(37, 99, 235, 0.15)', color: '#38bdf8' }}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                    </svg>
-                  </div>
-                  <span style={{ fontWeight: '700', color: '#38bdf8' }}>Enviar Difusión Push</span>
-                </button>
-
-                <button
-                  className="quick-action-card"
-                  onClick={() => setActiveTab('public_chat')}
-                  style={{ border: '1px solid rgba(239, 68, 68, 0.4)' }}
+        {/* TAB 1B: DIRECTORIO DEDICADO DE USUARIOS */}
+        {activeTab === 'users_directory' && (
+          <section className="master-section">
+            <div className="md-directory-stats">
+              {[
+                { id: 'all', label: 'Todos los Usuarios', val: usersList.length },
+                { id: 'client', label: 'Clientes', val: usersList.filter((u) => (u.role || 'client').toLowerCase() === 'client').length },
+                { id: 'driver', label: 'Conductores', val: usersList.filter((u) => ['driver', 'conductor'].includes((u.role || '').toLowerCase())).length },
+                { id: 'restaurant', label: 'Restaurantes', val: usersList.filter((u) => (u.role || '').toLowerCase() === 'restaurant').length },
+                { id: 'employee', label: 'Empleados', val: usersList.filter((u) => (u.role || '').toLowerCase() === 'employee').length }
+              ].map((stat) => (
+                <div
+                  key={stat.id}
+                  className={`md-dir-stat-card ${roleFilter === stat.id ? 'active' : ''}`}
+                  onClick={() => setRoleFilter(stat.id)}
                 >
-                  <div className="action-icon-box" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#f87171' }}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                      <line x1="9" y1="9" x2="15" y2="15" />
-                      <line x1="15" y1="9" x2="9" y2="15" />
-                    </svg>
-                  </div>
-                  <span style={{ fontWeight: '700', color: '#f87171' }}>Moderar Chat Público</span>
-                </button>
+                  <span className="md-dir-stat-val">{stat.val.toLocaleString()}</span>
+                  <span className="md-dir-stat-label">{stat.label}</span>
+                </div>
+              ))}
+            </div>
 
-                <button className="quick-action-card" onClick={() => setActiveTab('restaurants')}>
-                  <div className="action-icon-box brown">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                      <polyline points="9 22 9 12 15 12 15 22" />
-                    </svg>
-                  </div>
-                  <span>Historial Pedidos</span>
-                </button>
-
-                <button className="quick-action-card" onClick={() => setActiveTab('drivers')}>
-                  <div className="action-icon-box pink">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="1" y="3" width="15" height="13" />
-                      <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-                      <circle cx="5.5" cy="18.5" r="2.5" />
-                      <circle cx="18.5" cy="18.5" r="2.5" />
-                    </svg>
-                  </div>
-                  <span>Monitoreo GPS Live</span>
-                </button>
-
-                <button className="quick-action-card" onClick={() => setActiveTab('users')}>
-                  <div className="action-icon-box green">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                      <circle cx="9" cy="7" r="4" />
-                      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                    </svg>
-                  </div>
-                  <span>Viajes de Usuarios</span>
-                </button>
-
-                <button className="quick-action-card" onClick={() => setActiveTab('employees')}>
-                  <div className="action-icon-box purple">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M21 2l-2 2m-1.5 1.5L14 9a5 5 0 1 0 7 7l3.5-3.5a2 2 0 0 0 0-2.8l-3.5-3.7" />
-                    </svg>
-                  </div>
-                  <span>Accesos Empleados</span>
-                </button>
-
-                <button className="quick-action-card" onClick={() => navigate('/master/nuevo-empleado')}>
-                  <div className="action-icon-box purple">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <line x1="12" y1="5" x2="12" y2="19" />
-                      <line x1="5" y1="12" x2="19" y2="12" />
-                    </svg>
-                  </div>
-                  <span>Nuevo Empleado</span>
-                </button>
-
-                <button className="quick-action-card relative" onClick={() => navigate('/master/conductores')}>
-                  <div className="action-icon-box pink">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                      <line x1="16" y1="13" x2="8" y2="13" />
-                      <line x1="16" y1="17" x2="8" y2="17" />
-                      <polyline points="10 9 9 9 8 9" />
-                    </svg>
-                  </div>
-                  {pendingDriversCount > 0 && <span className="card-badge-num">{pendingDriversCount}</span>}
-                  <span>Aprobar Conductores</span>
-                </button>
-
-                <button className="quick-action-card relative" onClick={() => navigate('/master/restaurantes')}>
-                  <div className="action-icon-box brown">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
-                      <path d="M15 2v10" />
-                      <path d="M15 12v10" />
-                      <path d="M7 2v20" />
-                    </svg>
-                  </div>
-                  {pendingRestaurantsCount > 0 && <span className="card-badge-num">{pendingRestaurantsCount}</span>}
-                  <span>Aprobar Restaurantes</span>
-                </button>
-
-                <button className="quick-action-card relative" onClick={() => navigate('/master/publicaciones')}>
-                  <div className="action-icon-box purple">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                      <polyline points="22 4 12 14.01 9 11.01" />
-                    </svg>
-                  </div>
-                  {pendingPostsCount > 0 && <span className="card-badge-num">{pendingPostsCount}</span>}
-                  <span>Aprobar Publicaciones</span>
-                </button>
-
-                <button className="quick-action-card" onClick={() => navigate('/master/finanzas')}>
-                  <div className="action-icon-box dark">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <line x1="12" y1="1" x2="12" y2="23" />
-                      <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                    </svg>
-                  </div>
-                  <span>Finanzas Globales</span>
-                </button>
-
-                <button className="quick-action-card" onClick={() => navigate('/master/bonos')}>
-                  <div className="action-icon-box amber">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                    </svg>
-                  </div>
-                  <span>Historial de Bonos</span>
-                </button>
+            <div className="users-table-container">
+              <div className="table-search-box">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="search-icon">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  type="text"
+                  placeholder="Buscar por nombre, correo o ciudad..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
               </div>
-            </section>
 
-            {/* USUARIOS REGISTRADOS */}
-            <section className="master-section">
-              <h2 className="master-section-title">Usuarios Registrados en la Plataforma</h2>
-              <div className="users-table-container">
-                <div className="table-search-box">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="search-icon">
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
-                  <input
-                    type="text"
-                    placeholder="Buscar por nombre o correo..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                </div>
+              <div className="table-filter-chips">
+                {[
+                  { id: 'all', label: 'Todos' },
+                  { id: 'client', label: 'Clientes' },
+                  { id: 'driver', label: 'Conductores' },
+                  { id: 'restaurant', label: 'Restaurantes' },
+                  { id: 'employee', label: 'Empleados' },
+                  { id: 'admin', label: 'Admins' }
+                ].map((filter) => (
+                  <button
+                    key={filter.id}
+                    className={`chip-btn ${roleFilter === filter.id ? 'active' : ''}`}
+                    onClick={() => setRoleFilter(filter.id)}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
 
-                <div className="table-filter-chips">
-                  {[
-                    { id: 'all', label: 'Todos' },
-                    { id: 'client', label: 'Clientes' },
-                    { id: 'driver', label: 'Conductores' },
-                    { id: 'restaurant', label: 'Restaurantes' },
-                    { id: 'employee', label: 'Empleados' },
-                    { id: 'admin', label: 'Admins' }
-                  ].map((filter) => (
-                    <button
-                      key={filter.id}
-                      className={`chip-btn ${roleFilter === filter.id ? 'active' : ''}`}
-                      onClick={() => setRoleFilter(filter.id)}
-                    >
-                      {filter.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="table-wrapper">
-                  <table className="master-users-table">
-                    <thead>
+              <div className="table-wrapper">
+                <table className="master-users-table">
+                  <thead>
+                    <tr>
+                      <th>USUARIO</th>
+                      <th>ROL</th>
+                      <th>PUNTOS</th>
+                      <th>ESTADO</th>
+                      <th>CIUDAD</th>
+                      <th>ACCIONES</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loadingUsers ? (
                       <tr>
-                        <th>USUARIO</th>
-                        <th>ROL</th>
-                        <th>PUNTOS</th>
-                        <th>ESTADO</th>
-                        <th>CIUDAD</th>
-                        <th>ACCIONES</th>
+                        <td colSpan="6" className="empty-table-cell">Cargando lista de usuarios...</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {loadingUsers ? (
-                        <tr>
-                          <td colSpan="6" className="empty-table-cell">Cargando lista de usuarios...</td>
-                        </tr>
-                      ) : filteredUsers.length > 0 ? (
-                        filteredUsers.map((u) => {
-                          const userRole = (u.role || 'client').toLowerCase();
-                          const isApproved = u.status === 'approved' || u.status === 'Aprobado';
-                          const pointsVal = u.points !== undefined && u.points !== null ? u.points.toLocaleString() : '0';
-                          const specialtiesStr = u.specialties && u.specialties.length > 0
-                            ? u.specialties.map(s => s === 'finances' ? 'Finanzas' : s === 'moderation' ? 'Moderación' : s === 'support' ? 'Soporte' : s).join(', ')
-                            : null;
+                    ) : filteredUsers.length > 0 ? (
+                      filteredUsers.map((u) => {
+                        const userRole = (u.role || 'client').toLowerCase();
+                        const isApproved = u.status === 'approved' || u.status === 'Aprobado';
+                        const pointsVal = u.points !== undefined && u.points !== null ? u.points.toLocaleString() : '0';
+                        const specialtiesStr = u.specialties && u.specialties.length > 0
+                          ? u.specialties.map(s => s === 'finances' ? 'Finanzas' : s === 'moderation' ? 'Moderación' : s === 'support' ? 'Soporte' : s).join(', ')
+                          : null;
 
-                          return (
-                            <tr key={u.id} className="clickable-user-row" onClick={() => handleOpenUserProfile(u)} title="Haz clic para ver el perfil y publicaciones">
-                              <td>
-                                <div className="user-cell">
-                                  <div className="user-avatar-badge">
-                                    {u.avatar ? (
-                                      <img src={u.avatar} alt={getUserFullName(u)} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
-                                    ) : (
-                                      getUserFullName(u).substring(0, 2).toUpperCase()
-                                    )}
-                                  </div>
-                                  <div className="user-cell-meta">
-                                    <span className="user-cell-name">{getUserFullName(u)}</span>
-                                    <span className="user-cell-email">{u.email}</span>
-                                    {specialtiesStr && <span className="user-subrole-badge">💼 {specialtiesStr}</span>}
-                                  </div>
+                        return (
+                          <tr key={u.id} className="clickable-user-row" onClick={() => handleOpenUserProfile(u)} title="Haz clic para ver el perfil y publicaciones">
+                            <td>
+                              <div className="user-cell">
+                                <div className="user-avatar-badge">
+                                  {u.avatar ? (
+                                    <img src={u.avatar} alt={getUserFullName(u)} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                                  ) : (
+                                    getUserFullName(u).substring(0, 2).toUpperCase()
+                                  )}
                                 </div>
-                              </td>
-                              <td>
-                                <span className={`role-badge ${userRole}`}>
-                                  {userRole === 'admin' && 'Admin Master'}
-                                  {userRole === 'employee' && 'Empleado'}
-                                  {userRole === 'driver' && 'Conductor'}
-                                  {userRole === 'restaurant' && 'Restaurante'}
-                                  {userRole === 'client' && 'Cliente'}
-                                  {!['admin', 'employee', 'driver', 'restaurant', 'client'].includes(userRole) && u.role}
-                                </span>
-                              </td>
-                              <td>
+                                <div className="user-cell-meta">
+                                  <span className="user-cell-name">{getUserFullName(u)}</span>
+                                  <span className="user-cell-email">{u.email}</span>
+                                  {specialtiesStr && <span className="user-subrole-badge">💼 {specialtiesStr}</span>}
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <span className={`role-badge ${userRole}`}>
+                                {userRole === 'admin' && 'Admin Master'}
+                                {userRole === 'employee' && 'Empleado'}
+                                {userRole === 'driver' && 'Conductor'}
+                                {userRole === 'restaurant' && 'Restaurante'}
+                                {userRole === 'client' && 'Cliente'}
+                                {!['admin', 'employee', 'driver', 'restaurant', 'client'].includes(userRole) && u.role}
+                              </span>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="points-interactive-badge"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenPointsModal(u);
+                                }}
+                                title="Gestionar, modificar o eliminar puntos de este usuario"
+                              >
+                                <span>★ {pointsVal} pts</span>
+                                <span className="points-edit-icon">✏️</span>
+                              </button>
+                            </td>
+                            <td>
+                              <span className={`status-pill ${isApproved ? 'green' : 'pending'}`}>
+                                • {isApproved ? 'Aprobado' : 'Pendiente'}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="city-val">{u.city || 'Colombia'}</span>
+                            </td>
+                            <td>
+                              <div className="action-buttons-cell-group">
                                 <button
-                                  type="button"
-                                  className="points-interactive-badge"
+                                  className="action-view-btn"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleOpenPointsModal(u);
+                                    handleOpenUserProfile(u);
                                   }}
-                                  title="Gestionar, modificar o eliminar puntos de este usuario"
+                                  title="Ver Perfil y Publicaciones"
                                 >
-                                  <span>★ {pointsVal} pts</span>
-                                  <span className="points-edit-icon">✏️</span>
+                                  Ver Perfil
                                 </button>
-                              </td>
-                              <td>
-                                <span className={`status-pill ${isApproved ? 'green' : 'pending'}`}>
-                                  • {isApproved ? 'Aprobado' : 'Pendiente'}
-                                </span>
-                              </td>
-                              <td>
-                                <span className="city-val">{u.city || 'Colombia'}</span>
-                              </td>
-                              <td>
-                                <div className="action-buttons-cell-group">
-                                  <button
-                                    className="action-view-btn"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleOpenUserProfile(u);
-                                    }}
-                                    title="Ver Perfil y Publicaciones"
-                                  >
-                                    Ver Perfil
-                                  </button>
-                                  <button
-                                    className="action-password-btn"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleOpenPasswordModal(u);
-                                    }}
-                                    title={`Modificar Contraseña de ${getUserFullName(u)}`}
-                                  >
-                                    🔑 Clave
-                                  </button>
-                                  <button
-                                    className="action-delete-btn"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleRequestDelete(u, u.role);
-                                    }}
-                                    title={`Eliminar ${u.role === 'restaurant' ? 'Restaurante' : (u.role === 'driver' ? 'Conductor' : (u.role === 'employee' ? 'Empleado' : 'Usuario'))}`}
-                                  >
-                                    🗑️ Eliminar
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      ) : (
-                        <tr>
-                          <td colSpan="6" className="empty-table-cell">No se encontraron usuarios.</td>
-                        </tr>
-                      )}
-
-                    </tbody>
-                  </table>
-                </div>
+                                <button
+                                  className="action-password-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenPasswordModal(u);
+                                  }}
+                                  title={`Modificar Contraseña de ${getUserFullName(u)}`}
+                                >
+                                  🔑 Clave
+                                </button>
+                                <button
+                                  className="action-delete-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRequestDelete(u, u.role);
+                                  }}
+                                  title={`Eliminar ${u.role === 'restaurant' ? 'Restaurante' : (u.role === 'driver' ? 'Conductor' : (u.role === 'employee' ? 'Empleado' : 'Usuario'))}`}
+                                >
+                                  🗑️ Eliminar
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan="6" className="empty-table-cell">No se encontraron usuarios.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
-            </section>
-          </>
+            </div>
+          </section>
         )}
 
         {/* TAB 2: HISTORIAL DE PEDIDOS POR RESTAURANTE */}
@@ -4329,11 +3987,11 @@ function PanelMaster() {
 
         <footer className="master-footer">
           <div className="master-footer-content">
-            <span className="version-tag">⚡ LANDA v1.0.0</span>
+            <span className="version-tag">⚡ LANDA Master Dashboard v2.0</span>
             <span className="update-tag">🕒 Última actualización: {lastUpdated}</span>
           </div>
         </footer>
-      </main>
+      </MasterDashboardLayout>
 
       {/* ORDER DETAILS MODAL */}
       {selectedOrderDetails && (

@@ -15,6 +15,8 @@ import Cobertura from './components/Cobertura';
 import PiePagina from './components/PiePagina';
 import AvisoLegal from './components/AvisoLegal';
 import PanelMaster from './components/PanelMaster';
+import MasterDashboardLayout from './components/master/MasterDashboardLayout';
+import AdminCommerce from './components/master/AdminCommerce';
 import AdminCreateEmployee from './components/AdminCreateEmployee';
 import AdminApproveRestaurants from './components/AdminApproveRestaurants';
 import AdminApproveDrivers from './components/AdminApproveDrivers';
@@ -22,6 +24,9 @@ import AdminApprovePosts from './components/AdminApprovePosts';
 import AdminFinances from './components/AdminFinances';
 import AdminBonusHistory from './components/AdminBonusHistory';
 import EmployeeDashboard from './components/EmployeeDashboard';
+import EmployeeDashboardLayout from './components/employee/EmployeeDashboardLayout';
+import EmployeeSupport from './components/employee/EmployeeSupport';
+import EmployeeReports from './components/employee/EmployeeReports';
 import RestaurantDashboard from './components/RestaurantDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import { ToastProvider } from './context/ToastContext';
@@ -57,32 +62,51 @@ function MainLayout() {
           } />
           <Route path="/master/nuevo-empleado" element={
             <ProtectedRoute allowedRoles={['master', 'admin']}>
-              <AdminCreateEmployee />
+              <MasterDashboardLayout activeSection="/master/nuevo-empleado" embeddedSubpage>
+                <AdminCreateEmployee />
+              </MasterDashboardLayout>
             </ProtectedRoute>
           } />
           <Route path="/master/restaurantes" element={
             <ProtectedRoute allowedRoles={['master', 'admin']}>
-              <AdminApproveRestaurants />
+              <MasterDashboardLayout activeSection="/master/restaurantes" embeddedSubpage>
+                <AdminApproveRestaurants />
+              </MasterDashboardLayout>
             </ProtectedRoute>
           } />
           <Route path="/master/conductores" element={
             <ProtectedRoute allowedRoles={['master', 'admin']}>
-              <AdminApproveDrivers />
+              <MasterDashboardLayout activeSection="/master/conductores" embeddedSubpage>
+                <AdminApproveDrivers />
+              </MasterDashboardLayout>
             </ProtectedRoute>
           } />
           <Route path="/master/publicaciones" element={
             <ProtectedRoute allowedRoles={['master', 'admin']}>
-              <AdminApprovePosts />
+              <MasterDashboardLayout activeSection="/master/publicaciones" embeddedSubpage>
+                <AdminApprovePosts />
+              </MasterDashboardLayout>
             </ProtectedRoute>
           } />
           <Route path="/master/finanzas" element={
             <ProtectedRoute allowedRoles={['master', 'admin']}>
-              <AdminFinances />
+              <MasterDashboardLayout activeSection="/master/finanzas" embeddedSubpage>
+                <AdminFinances />
+              </MasterDashboardLayout>
             </ProtectedRoute>
           } />
           <Route path="/master/bonos" element={
             <ProtectedRoute allowedRoles={['master', 'admin']}>
-              <AdminBonusHistory />
+              <MasterDashboardLayout activeSection="/master/bonos" embeddedSubpage>
+                <AdminBonusHistory />
+              </MasterDashboardLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/master/comercio" element={
+            <ProtectedRoute allowedRoles={['master', 'admin']}>
+              <MasterDashboardLayout activeSection="/master/comercio">
+                <AdminCommerce />
+              </MasterDashboardLayout>
             </ProtectedRoute>
           } />
 
@@ -94,17 +118,37 @@ function MainLayout() {
           } />
           <Route path="/empleado/publicaciones" element={
             <ProtectedRoute allowedRoles={['employee', 'master', 'admin']}>
-              <AdminApprovePosts />
+              <EmployeeDashboardLayout activeSection="/empleado/publicaciones" embeddedSubpage>
+                <AdminApprovePosts />
+              </EmployeeDashboardLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/empleado/soporte" element={
+            <ProtectedRoute allowedRoles={['employee', 'master', 'admin']}>
+              <EmployeeDashboardLayout activeSection="/empleado/soporte">
+                <EmployeeSupport />
+              </EmployeeDashboardLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/empleado/reportes" element={
+            <ProtectedRoute allowedRoles={['employee', 'master', 'admin']}>
+              <EmployeeDashboardLayout activeSection="/empleado/reportes">
+                <EmployeeReports />
+              </EmployeeDashboardLayout>
             </ProtectedRoute>
           } />
           <Route path="/empleado/finanzas" element={
             <ProtectedRoute allowedRoles={['employee', 'master', 'admin']}>
-              <AdminFinances />
+              <EmployeeDashboardLayout activeSection="/empleado/finanzas" embeddedSubpage>
+                <AdminFinances />
+              </EmployeeDashboardLayout>
             </ProtectedRoute>
           } />
           <Route path="/empleado/bonos" element={
             <ProtectedRoute allowedRoles={['employee', 'master', 'admin']}>
-              <AdminBonusHistory />
+              <EmployeeDashboardLayout activeSection="/empleado/bonos" embeddedSubpage>
+                <AdminBonusHistory />
+              </EmployeeDashboardLayout>
             </ProtectedRoute>
           } />
 

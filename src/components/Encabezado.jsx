@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/images/logo.png';
 import AuthModal from './AuthModal';
+import LogoutConfirmModal from './LogoutConfirmModal';
 import { supabase } from '../supabaseClient';
 import { useToast } from '../context/ToastContext';
 
@@ -11,6 +12,8 @@ function Encabezado() {
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [user, setUser] = useState(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -167,7 +170,14 @@ function Encabezado() {
     localStorage.setItem('landa_user', JSON.stringify(userData));
   };
 
+  const handleRequestLogout = () => {
+    setIsUserMenuOpen(false);
+    closeMenu();
+    setIsLogoutModalOpen(true);
+  };
+
   const handleLogout = async () => {
+    setLoggingOut(true);
     const userRole = user?.role || '';
     const userFirstName = user?.name ? String(user.name).split(' ')[0] : '';
     const nameSuffix = userFirstName ? `, ${userFirstName}` : '';
@@ -176,6 +186,9 @@ function Encabezado() {
       await supabase.auth.signOut();
     } catch (e) {
       console.error('Error signing out', e);
+    } finally {
+      setLoggingOut(false);
+      setIsLogoutModalOpen(false);
     }
 
     setUser(null);
@@ -409,7 +422,7 @@ function Encabezado() {
 
                     <div className="dropdown-divider"></div>
 
-                    <button className="dropdown-item logout-item" onClick={handleLogout}>
+                    <button className="dropdown-item logout-item" onClick={handleRequestLogout}>
                       <span className="dropdown-icon-box red">
                         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -570,7 +583,7 @@ function Encabezado() {
         <div className="mobile-drawer-footer">
 
           {user ? (
-            <button className="btn-mobile-logout" onClick={handleLogout}>
+            <button className="btn-mobile-logout" onClick={handleRequestLogout}>
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                 <polyline points="16 17 21 12 16 7" />
@@ -595,6 +608,15 @@ function Encabezado() {
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
         onLoginSuccess={handleLoginSuccess}
+      />
+
+      <LogoutConfirmModal
+        isOpen={isLogoutModalOpen}
+        onClose={() => setIsLogoutModalOpen(false)}
+        onConfirm={handleLogout}
+        userName={user?.name}
+        roleLabel={getRoleLabel(user?.role, user?.isEmployee)}
+        loading={loggingOut}
       />
     </>
   );
